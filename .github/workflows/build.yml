@@ -1,0 +1,61 @@
+name: Build Telegyou Liquid Glass
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout customization
+        uses: actions/checkout@v4
+
+      - name: Clone Telegyou 3.9.2 source
+        run: |
+          git clone --depth 1 --branch master https://github.com/faermeng-design/Telegyou.git source
+          cp liquid-glass.sh source/liquid-glass.sh
+
+      - name: Prepare Java and Android build tools
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Install Python image tooling
+        run: python3 -m pip install --disable-pip-version-check Pillow
+
+      - name: Apply Telegyou modifications and Liquid Glass
+        working-directory: source
+        run: |
+          bash telegyou-mod.sh
+          bash telegyou-ui.sh
+          bash liquid-glass.sh
+
+      - name: Install Android NDK
+        working-directory: source
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          NDK=$(grep -E "^\\s*ndkVersion" TMessagesProj/build.gradle | head -1 | grep -oE "[0-9]+\\.[0-9]+\\.[0-9]+" || true)
+          yes | "$SDKM" --licenses >/dev/null || true
+          if [ -n "$NDK" ]; then "$SDKM" "ndk;$NDK"; fi
+
+      - name: Build APK
+        working-directory: source
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g" assembleAfatDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegyou-3.9.2-LiquidGlass
+          path: source/TMessagesProj_App/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
